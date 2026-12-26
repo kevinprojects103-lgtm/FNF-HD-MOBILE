@@ -1,0 +1,10 @@
+{
+	"idle_anim": "week0004",
+	"image": "weekspriteSheet",
+	"position": [
+		167,
+		18
+	],
+	"scale": 0.95,
+	"confirm_anim": "M Dad Idle"
+}

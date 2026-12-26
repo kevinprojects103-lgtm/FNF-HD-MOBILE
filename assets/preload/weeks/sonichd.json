@@ -1,0 +1,49 @@
+{
+	"songs": [
+		[
+			"Green Hill",
+			"sonic",
+			[
+				146,
+				113,
+				253
+			]
+		],
+		[
+			"Boom",
+			"sonic",
+			[
+				146,
+				113,
+				253
+			]
+		],
+		[
+			"Racing",
+			"sonic",
+			[
+				146,
+				113,
+				253
+			]
+		]
+	],
+	"hideFreeplay": false,
+	"weekBackground": "",
+	"difficulties": "hard",
+	"weekCharacters": [
+		"sonic",
+		"",
+		""
+	],
+	"storyName": "Sonic",
+	"weekName": "Custom Week",
+	"freeplayColor": [
+		146,
+		113,
+		253
+	],
+	"hideStoryMode": false,
+	"weekBefore": "tutorial",
+	"startUnlocked": true
+}

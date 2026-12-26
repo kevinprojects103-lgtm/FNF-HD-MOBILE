@@ -1,0 +1,49 @@
+{
+	"song": {
+		"speed": 2.8,
+		"stage": "hill2",
+		"player1": "bf-run",
+		"player2": "sonic-run",
+		"player3": null,
+		"events": [
+			[
+				35636.3636363636,
+				[
+					[
+						"Change Character",
+						"1",
+						"gf-car"
+					]
+				]
+			],
+			[
+				36545.4545454546,
+				[
+					[
+						"Change Character",
+						"1",
+						"super-sonic"
+					]
+				]
+			],
+			[
+				113272.727272727,
+				[
+					[
+						"Change Character",
+						"0",
+						"super-bf"
+					]
+				]
+			]
+		],
+		"notes": [],
+		"splashSkin": null,
+		"validScore": false,
+		"gfVersion": null,
+		"bpm": 165,
+		"arrowSkin": null,
+		"needsVoices": true,
+		"song": "Racing"
+	}
+}
