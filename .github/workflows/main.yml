@@ -1,0 +1,136 @@
+# FNF-HD-MOBILE - APK Android (port com Psych Engine 0.4.2)
+# Caminho no repositório: .github/workflows/android.yml
+
+name: Build FNF-HD-MOBILE
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  # Permite rodar manualmente pela aba Actions
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APP_NAME: FNF-HD-MOBILE
+  APP_VERSION: "1.0.0"
+  HXCPP_COMPILE_CACHE: /home/runner/hxcpp_cache
+
+jobs:
+  buildAndroid:
+    name: buildAndroid
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r21e
+
+      # O Lime 7.9.0 sempre usa o Build-Tools MAIS NOVO que encontrar, e o Gradle
+      # dele não funciona com 31 ou superior. O runner só traz versões novas,
+      # então o build usa um SDK separado, só com o 29.0.3.
+      - name: Preparar Android SDK
+        run: |
+          SDK="$HOME/android-sdk-fnf"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK="${{ steps.setup-ndk.outputs.ndk-path }}"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          mkdir -p "$SDK"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null
+          "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-28" "platforms;android-29" "build-tools;29.0.3" > /dev/null
+          {
+            echo "ANDROID_SDK=$SDK"
+            echo "ANDROID_HOME=$SDK"
+            echo "ANDROID_SDK_ROOT=$SDK"
+            echo "ANDROID_NDK_ROOT=$NDK"
+            echo "ANDROID_NDK_HOME=$NDK"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup Java JDK 11
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 11
+
+      - name: Setup Haxe
+        uses: krdlab/setup-haxe@v2
+        with:
+          haxe-version: 4.2.5
+
+      # Versões fixas. --skip-dependencies impede o haxelib de puxar
+      # um flixel/openfl mais novo por cima dos que foram escolhidos.
+      - name: Install Haxelib
+        run: |
+          haxelib setup ~/haxelib
+          haxelib install hxcpp 4.2.1 --quiet --always
+          haxelib install lime 7.9.0 --quiet --always
+          haxelib install openfl 9.1.0 --quiet --always --skip-dependencies
+          haxelib install flixel 4.9.0 --quiet --always --skip-dependencies
+          haxelib install flixel-addons 2.10.0 --quiet --always --skip-dependencies
+          haxelib install flixel-ui 2.3.3 --quiet --always --skip-dependencies
+          haxelib install hscript 2.4.0 --quiet --always
+          haxelib install actuate --quiet --always --skip-dependencies
+          haxelib git linc_luajit https://github.com/Daninnocent/linc_luajit.git 50a44cd862fdbbf0178b0b5fc764a938712bf31b --quiet --always --skip-dependencies
+          # extension-webm sem submódulos: os binários Android já vêm prontos
+          git clone --quiet https://github.com/luckydog7/extension-webm.git ~/extension-webm
+          git -C ~/extension-webm checkout --quiet e7d956fafc92221143202635d2d93dba305ee911
+          haxelib dev extension-webm ~/extension-webm
+          haxelib git discord_rpc https://github.com/Aidan63/linc_discord-rpc.git 2d83fa863ef0c1eace5f1cf67c3ac315d1a3a8a5 --quiet --always --skip-dependencies
+          haxelib git faxe https://github.com/uhrobots/faxe.git 89be1d2f82f65a94ee3e0e8a01681fe1f0332228 --quiet --always --skip-dependencies
+          haxelib list
+
+      - name: Configurar Lime
+        run: |
+          haxelib run lime config ANDROID_SDK "$ANDROID_SDK"
+          haxelib run lime config ANDROID_NDK_ROOT "$ANDROID_NDK_ROOT"
+          haxelib run lime config JAVA_HOME "$JAVA_HOME"
+          haxelib run lime config ANDROID_SETUP true
+
+      - name: Memória do Gradle
+        run: |
+          mkdir -p ~/.gradle "$HXCPP_COMPILE_CACHE"
+          echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" > ~/.gradle/gradle.properties
+
+      # Guarda o C++ já compilado para os próximos builds saírem mais rápido
+      - name: Cache do C++
+        uses: actions/cache@v6
+        with:
+          path: ~/hxcpp_cache
+          key: hxcpp-r21e-4.2.1-${{ github.run_id }}
+          restore-keys: hxcpp-r21e-4.2.1-
+
+      - name: Create Version Tag
+        run: echo "${{ github.run_id }}" > VERSION
+
+      - name: Compile
+        run: >
+          haxelib run lime build android
+          --meta-title="$APP_NAME"
+          --meta-version="$APP_VERSION"
+          --meta-build-number=${{ github.run_number }}
+
+      - name: Preparar APK
+        run: |
+          APK=$(find export -type f -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::Nenhum APK encontrado em export/"
+            exit 1
+          fi
+          cp "$APK" "$APP_NAME-$GITHUB_RUN_NUMBER.apk"
+          ls -lh "$APP_NAME-$GITHUB_RUN_NUMBER.apk"
+
+      # archive: false = baixa o .apk direto no celular, sem zip
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APP_NAME }}-${{ github.run_number }}.apk
+          archive: false
+          if-no-files-found: error
