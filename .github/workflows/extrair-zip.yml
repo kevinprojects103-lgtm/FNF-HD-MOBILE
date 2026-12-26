@@ -1,0 +1,120 @@
+# Extrai um .zip enviado na raiz do repositório, por cima dos arquivos, e apaga o .zip.
+# Roda sozinho quando um .zip é enviado na raiz, ou manualmente na aba Actions.
+#
+# O GitHub não deixa o token padrão criar nem alterar arquivos em .github/workflows,
+# então eles são pulados (crie-os pelo site). Se existir o secret WORKFLOW_TOKEN
+# (token pessoal com permissão de workflow), eles também são extraídos.
+
+name: Extrair ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      arquivo:
+        description: "Nome do .zip na raiz (vazio = o único que existir)"
+        type: string
+        required: false
+  push:
+    paths:
+      - "*.zip"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: extrair-zip-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  extrair:
+    name: Extrair na raiz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TEM_TOKEN: ${{ secrets.WORKFLOW_TOKEN != '' }}
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.WORKFLOW_TOKEN || github.token }}
+
+      - name: Extrair
+        id: extrair
+        shell: bash
+        env:
+          ARQUIVO: ${{ inputs.arquivo }}
+        run: |
+          shopt -s nullglob
+          if [ -n "$ARQUIVO" ]; then
+            zips=("$ARQUIVO")
+          else
+            zips=(*.zip)
+          fi
+
+          if [ "${#zips[@]}" -eq 0 ]; then
+            echo "Nenhum .zip na raiz, nada a fazer."
+            exit 0
+          fi
+          if [ "${#zips[@]}" -gt 1 ]; then
+            echo "::error::Há mais de um .zip na raiz. Rode manualmente e informe o nome."
+            exit 1
+          fi
+
+          zip="${zips[0]}"
+          if [ ! -f "$zip" ]; then
+            echo "::error::Arquivo $zip não encontrado na raiz."
+            exit 1
+          fi
+
+          tmp=$(mktemp -d)
+          unzip -q "./$zip" -d "$tmp"
+          rm -rf "$tmp/.git" "$tmp/__MACOSX"
+
+          # Se o zip tiver tudo dentro de uma única pasta do projeto, usa o conteúdo dela.
+          origem="$tmp"
+          shopt -s dotglob
+          itens=("$tmp"/*)
+          if [ "${#itens[@]}" -eq 1 ] && [ -f "${itens[0]}/Project.xml" ]; then
+            origem="${itens[0]}"
+          fi
+
+          if [ "$TEM_TOKEN" != "true" ] && [ -d "$origem/.github/workflows" ]; then
+            for novo in "$origem"/.github/workflows/*; do
+              nome=$(basename "$novo")
+              if ! diff -q --strip-trailing-cr "$novo" ".github/workflows/$nome" > /dev/null 2>&1; then
+                echo "::warning::$nome não foi extraído. Crie .github/workflows/$nome pelo site do GitHub."
+              fi
+            done
+            rm -rf "$origem/.github/workflows"
+          fi
+
+          cp -r "$origem"/. .
+          rm -f -- "$zip"
+          rm -rf "$tmp"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nada mudou."
+            exit 0
+          fi
+          git commit -q -m "Extrai $zip na raiz"
+          git push || { git pull --rebase && git push; }
+          echo "enviado=true" >> "$GITHUB_OUTPUT"
+
+      # Um push feito com o token padrão não dispara outros workflows, então chama direto.
+      - name: Iniciar a compilação do APK
+        if: steps.extrair.outputs.enviado == 'true' && env.TEM_TOKEN != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f .github/workflows/android.yml ]; then
+            gh workflow run android.yml --ref "$GITHUB_REF_NAME"
+            echo "Compilação do APK iniciada. Acompanhe na aba Actions."
+          else
+            echo "::notice::Agora crie .github/workflows/android.yml pelo site. A compilação começa sozinha."
+          fi
